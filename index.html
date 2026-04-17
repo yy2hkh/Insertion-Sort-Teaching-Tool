@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>互動式排序演算法教學工具 - 狀態標籤位置調整</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        .bar-wrapper { transition: left 0.4s cubic-bezier(0.25, 0.8, 0.25, 1); }
+        .bar-item { transition: height 0.4s ease, background-color 0.4s ease, transform 0.4s ease, bottom 0.4s ease, opacity 0.3s; }
+        
+        /* 程式碼高亮樣式 */
+        .code-line { padding: 4px 8px; border-radius: 4px; transition: background-color 0.2s, color 0.2s; font-family: monospace; }
+        .code-line.active { background-color: #334155; border-left: 4px solid #eab308; }
+        
+        /* 變數顏色連動 (用於程式碼區塊) */
+        .c-i { color: #60a5fa; font-weight: bold; } /* 藍色 */
+        .c-key { color: #fb923c; font-weight: bold; } /* 橘色 */
+        .c-j { color: #c084fc; font-weight: bold; } /* 紫色 */
+        .c-mark { color: #f472b6; font-weight: bold; } /* 粉色 */
+
+        /* Key 抽離動畫 */
+        .is-key .bar-item { transform: translateY(-40px); box-shadow: 0 15px 25px -5px rgba(0, 0, 0, 0.15); border: 2px dashed #fb923c; z-index: 10; }
+        
+        /* 比較時的發光效果 */
+        .is-comparing .bar-item { box-shadow: 0 0 15px 5px rgba(251, 191, 36, 0.6); border: 2px solid #f59e0b; }
+        
+        /* 空洞效果 (Hole) - 保留數字但變半透明 */
+        .is-hole .bar-item { background-color: transparent !important; border: 2px dashed #94a3b8; opacity: 0.6; box-shadow: none; }
+        .is-hole .bar-item span { opacity: 0.5; color: #64748b; }
+
+        /* 變數方塊樣式 */
+        .var-block { transition: all 0.3s ease; }
+        .var-block.updated { transform: scale(1.1); box-shadow: 0 0 20px rgba(0,0,0,0.15); }
+
+        /* 追蹤表高亮 */
+        .trace-highlight { background-color: #fef08a; transition: background-color 1s ease-out; }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen p-4 md:p-8 flex flex-col items-center">
+
+    <!-- 頂部控制面板 -->
+    <div class="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 w-full max-w-6xl mb-4 flex flex-col xl:flex-row gap-4 items-center justify-between">
+        
+        <div class="flex items-center gap-3 flex-wrap">
+            <label class="font-semibold text-gray-700">數量：</label>
+            <input type="number" id="barCountInput" value="6" min="3" max="15" class="w-16 px-2 py-1 border rounded focus:ring-2 focus:ring-blue-400 text-center">
+            <button id="generateBtn" class="px-3 py-1.5 bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors text-sm shadow-sm">🔄 重新產生</button>
+            <button id="toggleOrderBtn" class="px-3 py-1.5 bg-purple-600 text-white rounded hover:bg-purple-700 transition-colors text-sm shadow-sm font-bold">🔽 改為大至小排序</button>
+        </div>
+        
+        <!-- 自動播放與速度控制 -->
+        <div class="flex items-center gap-3 xl:border-l xl:pl-4 border-gray-200">
+            <label class="text-sm text-gray-600">速度:</label>
+            <input type="range" id="speedSlider" min="200" max="2000" step="100" value="800" class="w-24" style="direction: rtl;">
+            <button id="autoPlayBtn" class="px-3 py-1.5 bg-indigo-500 text-white font-bold rounded hover:bg-indigo-600 shadow-sm w-28 flex justify-center">▶ 自動播放</button>
+        </div>
+
+        <!-- 步進控制按鈕 -->
+        <div class="flex items-center gap-2 xl:border-l xl:pl-4 border-gray-200">
+            <button id="resetBtn" class="px-3 py-1.5 bg-red-100 text-red-700 font-bold rounded hover:bg-red-200 shadow-sm disabled:opacity-50">⏮️ 重設</button>
+            <button id="prevBtn" class="px-3 py-1.5 bg-gray-200 text-gray-700 font-bold rounded hover:bg-gray-300 shadow-sm disabled:opacity-50">◀ 上一步</button>
+            <button id="stepBtn" class="px-4 py-1.5 bg-green-500 text-white font-bold rounded hover:bg-green-600 shadow-sm">下一步 ▶</button>
+        </div>
+    </div>
+
+    <!-- 頂部：視覺化變數方塊與狀態標籤 -->
+    <div class="w-full max-w-6xl mb-6 flex flex-wrap justify-center items-stretch gap-4">
+        <div class="var-block bg-blue-50 border-2 border-blue-400 rounded-xl p-3 w-24 text-center shadow-sm flex flex-col items-center justify-center">
+            <span class="text-blue-600 font-bold text-sm mb-1">變數 i</span>
+            <span id="var-i" class="text-2xl font-black text-blue-800">-</span>
+        </div>
+        <div class="var-block bg-orange-50 border-2 border-orange-400 rounded-xl p-3 w-24 text-center shadow-sm flex flex-col items-center justify-center">
+            <span class="text-orange-600 font-bold text-sm mb-1">變數 key</span>
+            <span id="var-key" class="text-2xl font-black text-orange-800">-</span>
+        </div>
+        <div class="var-block bg-purple-50 border-2 border-purple-400 rounded-xl p-3 w-24 text-center shadow-sm flex flex-col items-center justify-center">
+            <span class="text-purple-600 font-bold text-sm mb-1">變數 j</span>
+            <span id="var-j" class="text-2xl font-black text-purple-800">-</span>
+        </div>
+        <div class="var-block bg-pink-50 border-2 border-pink-400 rounded-xl p-3 w-24 text-center shadow-sm flex flex-col items-center justify-center">
+            <span class="text-pink-600 font-bold text-sm mb-1">mark[j]</span>
+            <span id="var-mark-j" class="text-2xl font-black text-pink-800">-</span>
+        </div>
+        <!-- 條件判斷方塊 -->
+        <div class="var-block bg-emerald-50 border-2 border-emerald-400 rounded-xl p-3 w-64 text-center shadow-sm flex flex-col items-center justify-center">
+            <span class="text-emerald-700 font-bold text-xs mb-1 font-mono">j >= 0 and key <span id="op-cond">&lt;</span> mark[j]</span>
+            <span id="var-cond" class="text-2xl font-black text-emerald-800">-</span>
+        </div>
+        <!-- 目前排序模式標示 Badge (移至條件判斷方塊最右側) -->
+        <div class="flex items-center justify-center">
+            <span id="sortOrderBadge" class="px-5 py-3 bg-teal-100 text-teal-800 font-bold rounded-xl text-lg shadow-sm border-2 border-teal-300 flex items-center h-full gap-2">
+                小至大排序 🔼
+            </span>
+        </div>
+    </div>
+
+    <div class="w-full max-w-6xl flex flex-col lg:flex-row gap-6">
+        
+        <!-- 左側：視覺化區域 -->
+        <div class="flex-1 bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex flex-col">
+            <div id="bracket-container" class="relative w-full h-12 mb-2 select-none">
+                <div id="bracket-sorted" class="absolute top-0 h-6 border-y-2 border-emerald-500 bg-emerald-500/10 transition-all duration-200">
+                    <div class="absolute inset-0 flex items-center justify-center pointer-events-none">
+                        <span class="text-emerald-700 font-bold text-xs">◀ 已排序 ▶</span>
+                    </div>
+                </div>
+                <div id="bracket-unsorted" class="absolute top-0 h-6 border-y-2 border-rose-500 bg-rose-500/10 transition-all duration-200">
+                    <div class="absolute inset-0 flex items-center justify-center pointer-events-none">
+                        <span class="text-rose-700 font-bold text-xs">◀ 未排序 ▶</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 長條圖容器 -->
+            <div class="relative w-full h-[280px] border-b-2 border-gray-800 mt-2" id="barsContainer"></div>
+            
+            <!-- 陣列索引與指標容器 -->
+            <div class="relative w-full h-12 mt-1" id="indexContainer"></div>
+        </div>
+
+        <!-- 右側：程式碼與白話文解說 -->
+        <div class="w-full lg:w-[450px] flex flex-col gap-4">
+            
+            <!-- 白話文解說區塊 -->
+            <div class="bg-yellow-50 border-l-4 border-yellow-400 p-4 rounded shadow-sm min-h-[80px] flex items-center">
+                <p id="step-explanation" class="text-gray-800 text-base font-medium leading-relaxed">
+                    點擊「下一步」或「自動播放」開始執行排序演算法。
+                </p>
+            </div>
+
+            <!-- 程式碼區塊 (加入顏色連動) -->
+            <div class="bg-slate-900 text-slate-300 p-5 rounded-xl shadow-sm text-sm overflow-x-auto flex-1">
+                <div class="text-xs text-slate-400 mb-4 border-b border-slate-700 pb-2 flex justify-between">
+                    <span>Python 插入排序法</span>
+                    <span id="status-text" class="text-green-400 font-bold">準備執行</span>
+                </div>
+                <div id="line-1" class="code-line">for <span class="c-i">i</span> in range(1, len(mark)):</div>
+                <div id="line-2" class="code-line ml-4"><span class="c-key">key</span> = mark[<span class="c-i">i</span>]</div>
+                <div id="line-3" class="code-line ml-4"><span class="c-j">j</span> = <span class="c-i">i</span> - 1</div>
+                <div id="line-4" class="code-line ml-4">while <span class="c-j">j</span> >= 0 and <span class="c-key">key</span> <span id="op-code" class="text-white font-bold">&lt;</span> mark[<span class="c-j">j</span>]:</div>
+                <div id="line-5" class="code-line ml-8">mark[<span class="c-j">j</span>+1] = mark[<span class="c-j">j</span>]</div>
+                <div id="line-6" class="code-line ml-8"><span class="c-j">j</span> = <span class="c-j">j</span> - 1</div>
+                <div id="line-7" class="code-line ml-4">mark[<span class="c-j">j</span>+1] = <span class="c-key">key</span></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 底部：追蹤表格 -->
+    <div class="w-full max-w-6xl mt-6 bg-white p-4 rounded-2xl shadow-sm border border-gray-100">
+        <div class="flex justify-between items-center mb-2">
+            <div class="text-sm font-bold text-gray-700">執行追蹤表 (Trace Table) - 最新狀態在最上方</div>
+        </div>
+        <div class="overflow-x-auto max-h-64 overflow-y-auto">
+            <table class="w-full text-sm text-left border-collapse">
+                <thead class="bg-gray-100 sticky top-0 z-10">
+                    <tr>
+                        <th class="px-4 py-2 border-b border-gray-200 text-gray-600 font-bold">步數</th>
+                        <th class="px-4 py-2 border-b border-gray-200 text-blue-600 font-bold">i</th>
+                        <th class="px-4 py-2 border-b border-gray-200 text-orange-600 font-bold">key</th>
+                        <th class="px-4 py-2 border-b border-gray-200 text-purple-600 font-bold">j</th>
+                        <th class="px-4 py-2 border-b border-gray-200 text-gray-600 font-bold">mark (List 狀態)</th>
+                    </tr>
+                </thead>
+                <tbody id="traceTableBody">
+                    <!-- 動態新增列 -->
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <script>
+        // --- 核心狀態管理 ---
+        let barCount = 6;
+        let originalBars = []; 
+        let historyStack = []; 
+        let autoPlayInterval = null;
+        let isPlaying = false;
+        let isDescending = false; 
+        
+        let state = {
+            bars: [], 
+            line: 1,  
+            i: 1,
+            j: null,
+            keyVal: null,
+            keyId: null,
+            holeIndex: null,
+            stepCount: 0,
+            traces: [], 
+            isFinished: false,
+            changedVar: null,
+            explanation: ""
+        };
+
+        const barsContainer = document.getElementById('barsContainer');
+        const indexContainer = document.getElementById('indexContainer');
+        const traceTableBody = document.getElementById('traceTableBody');
+        const explanationEl = document.getElementById('step-explanation');
+        const sortOrderBadge = document.getElementById('sortOrderBadge');
+        
+        const prevBtn = document.getElementById('prevBtn');
+        const resetBtn = document.getElementById('resetBtn');
+        const stepBtn = document.getElementById('stepBtn');
+        const autoPlayBtn = document.getElementById('autoPlayBtn');
+        const speedSlider = document.getElementById('speedSlider');
+        const toggleOrderBtn = document.getElementById('toggleOrderBtn');
+
+        // --- 初始化 ---
+        function init(keepNumbers = false) {
+            stopAutoPlay();
+            barCount = parseInt(document.getElementById('barCountInput').value) || 6;
+            historyStack = [];
+            
+            if (!keepNumbers || originalBars.length !== barCount) {
+                let initialBars = [];
+                const nums = new Set();
+                while (nums.size < barCount) nums.add(Math.floor(Math.random() * 90) + 10);
+
+                Array.from(nums).forEach((val, index) => {
+                    const hue = Math.floor((val / 100) * 300); 
+                    const color = `hsl(${hue}, 70%, 75%)`;
+                    initialBars.push({ id: 'bar-' + val + '-' + index, value: val, color: color });
+                });
+                originalBars = JSON.parse(JSON.stringify(initialBars));
+            }
+
+            const orderText = isDescending ? "大至小 (Descending)" : "小至大 (Ascending)";
+            
+            // 更新 Badge 標示樣式與文字
+            if (isDescending) {
+                sortOrderBadge.innerHTML = "大至小排序 🔽";
+                sortOrderBadge.className = "px-5 py-3 bg-purple-100 text-purple-800 font-bold rounded-xl text-lg shadow-sm border-2 border-purple-300 flex items-center h-full gap-2";
+            } else {
+                sortOrderBadge.innerHTML = "小至大排序 🔼";
+                sortOrderBadge.className = "px-5 py-3 bg-teal-100 text-teal-800 font-bold rounded-xl text-lg shadow-sm border-2 border-teal-300 flex items-center h-full gap-2";
+            }
+
+            state = {
+                bars: JSON.parse(JSON.stringify(originalBars)),
+                line: 1,
+                i: 1,
+                j: null,
+                keyVal: null,
+                keyId: null,
+                holeIndex: null,
+                stepCount: 0,
+                traces: [],
+                isFinished: false,
+                changedVar: null,
+                explanation: `演算法準備就緒。目前為 <b>${orderText}</b> 排序。<br>即將從索引 <span class='c-i'>i=1</span> 開始，將未排序的牌插入左側已排序區。`
+            };
+            
+            document.getElementById('op-code').innerText = isDescending ? '>' : '<';
+            document.getElementById('op-cond').innerText = isDescending ? '>' : '<';
+            
+            updateUI();
+        }
+
+        document.getElementById('generateBtn').addEventListener('click', () => init(false));
+
+        toggleOrderBtn.addEventListener('click', () => {
+            isDescending = !isDescending;
+            if (isDescending) {
+                toggleOrderBtn.innerHTML = "🔼 改為小至大排序";
+                toggleOrderBtn.classList.replace('bg-purple-600', 'bg-teal-600');
+                toggleOrderBtn.classList.replace('hover:bg-purple-700', 'hover:bg-teal-700');
+            } else {
+                toggleOrderBtn.innerHTML = "🔽 改為大至小排序";
+                toggleOrderBtn.classList.replace('bg-teal-600', 'bg-purple-600');
+                toggleOrderBtn.classList.replace('hover:bg-teal-700', 'hover:bg-purple-700');
+            }
+            init(true); 
+        });
+
+        // --- 狀態儲存與還原 ---
+        function saveState() {
+            historyStack.push(JSON.parse(JSON.stringify(state)));
+            updateButtons();
+        }
+
+        function restoreState(targetState) {
+            state = JSON.parse(JSON.stringify(targetState));
+            updateUI();
+        }
+
+        // --- 按鈕與自動播放 ---
+        stepBtn.addEventListener('click', () => {
+            if(state.isFinished) return;
+            stopAutoPlay();
+            saveState();
+            executeNextStep();
+        });
+
+        prevBtn.addEventListener('click', () => {
+            stopAutoPlay();
+            if (historyStack.length > 0) {
+                const prevState = historyStack.pop();
+                restoreState(prevState);
+                updateButtons();
+            }
+        });
+
+        resetBtn.addEventListener('click', () => {
+            stopAutoPlay();
+            init(true);
+        });
+
+        autoPlayBtn.addEventListener('click', () => {
+            if (isPlaying) {
+                stopAutoPlay();
+            } else {
+                if(state.isFinished) return;
+                isPlaying = true;
+                autoPlayBtn.innerHTML = "⏸ 暫停播放";
+                autoPlayBtn.classList.replace('bg-indigo-500', 'bg-red-500');
+                autoPlayBtn.classList.replace('hover:bg-indigo-600', 'hover:bg-red-600');
+                
+                autoPlayInterval = setInterval(() => {
+                    if(state.isFinished) { stopAutoPlay(); return; }
+                    saveState();
+                    executeNextStep();
+                }, speedSlider.value);
+            }
+        });
+
+        speedSlider.addEventListener('input', () => {
+            if (isPlaying) {
+                clearInterval(autoPlayInterval);
+                autoPlayInterval = setInterval(() => {
+                    if(state.isFinished) { stopAutoPlay(); return; }
+                    saveState();
+                    executeNextStep();
+                }, speedSlider.value);
+            }
+        });
+
+        function stopAutoPlay() {
+            isPlaying = false;
+            clearInterval(autoPlayInterval);
+            autoPlayBtn.innerHTML = "▶ 自動播放";
+            autoPlayBtn.classList.replace('bg-red-500', 'bg-indigo-500');
+            autoPlayBtn.classList.replace('hover:bg-red-600', 'hover:bg-indigo-600');
+        }
+
+        function updateButtons() {
+            prevBtn.disabled = historyStack.length === 0;
+            stepBtn.disabled = state.isFinished;
+            stepBtn.className = state.isFinished 
+                ? "px-4 py-1.5 bg-gray-400 text-white font-bold rounded shadow-sm cursor-not-allowed"
+                : "px-4 py-1.5 bg-green-500 text-white font-bold rounded hover:bg-green-600 shadow-sm";
+        }
+
+        // --- 步進邏輯 (Simulation) ---
+        function executeNextStep() {
+            if(state.i >= state.bars.length) {
+                state.isFinished = true;
+                state.line = 0;
+                state.holeIndex = null;
+                state.explanation = "🎉 <b>排序完成！</b> 所有元素都已在正確的位置上。";
+                updateUI();
+                return;
+            }
+
+            state.changedVar = null; 
+
+            switch(state.line) {
+                case 1: 
+                    state.line = 2;
+                    state.explanation = `目前回合：準備處理索引 <span class='c-i'>i=${state.i}</span> 的元素。`;
+                    break;
+                case 2: 
+                    state.keyVal = state.bars[state.i].value;
+                    state.keyId = state.bars[state.i].id;
+                    state.holeIndex = state.i; 
+                    state.changedVar = 'key';
+                    state.line = 3;
+                    state.explanation = `將 <span class='c-i'>mark[${state.i}]</span> 的值 (${state.keyVal}) 複製出來存入 <span class='c-key'>key</span>。原本的位置(虛線)等待被覆寫，但數值仍暫存於陣列中。`;
+                    addTraceRecord();
+                    break;
+                case 3: 
+                    state.j = state.i - 1;
+                    state.changedVar = 'j';
+                    state.line = 4;
+                    state.explanation = `設定指標 <span class='c-j'>j=${state.j}</span>，準備從虛線位置的左邊開始，由右至左進行比較。`;
+                    addTraceRecord();
+                    break;
+                case 4: 
+                    if (state.j >= 0) {
+                        const markJ = state.bars[state.j].value;
+                        const conditionMet = isDescending ? (state.keyVal > markJ) : (state.keyVal < markJ);
+                        const opText = isDescending ? "大於" : "小於";
+                        const reasonText = isDescending ? "小" : "大";
+
+                        if (conditionMet) {
+                            state.explanation = `檢查：<span class='c-key'>key(${state.keyVal})</span> 是否${opText} <span class='c-mark'>mark[${state.j}](${markJ})</span>？<br><b>是 (True)</b>，代表 ${markJ} 太${reasonText}了，需要往右挪。`;
+                            state.line = 5;
+                        } else {
+                            state.explanation = `檢查：<span class='c-key'>key(${state.keyVal})</span> 是否${opText} <span class='c-mark'>mark[${state.j}](${markJ})</span>？<br><b>否 (False)</b>，代表找到正確位置了，準備放入 key。`;
+                            state.line = 7;
+                        }
+                    } else {
+                        state.explanation = `檢查：<span class='c-j'>j=${state.j}</span> 已經小於 0。<br>代表已經比到最左邊了，準備將 key 放在最前面。`;
+                        state.line = 7;
+                    }
+                    break;
+                case 5: 
+                    state.bars[state.j + 1] = JSON.parse(JSON.stringify(state.bars[state.j]));
+                    state.holeIndex = state.j; 
+                    state.changedVar = 'mark';
+                    state.line = 6;
+                    state.explanation = `將 <span class='c-mark'>mark[${state.j}]</span> 的值往右複製覆寫到 <span class='c-mark'>mark[${state.j+1}]</span>。現在索引 ${state.j} 變成等待覆寫的位置。`;
+                    addTraceRecord();
+                    break;
+                case 6: 
+                    state.j--;
+                    state.changedVar = 'j';
+                    state.line = 4;
+                    state.explanation = `將指標 <span class='c-j'>j</span> 減 1 變成 ${state.j}，準備繼續檢查更左邊的元素。`;
+                    addTraceRecord();
+                    break;
+                case 7: 
+                    let keyColor = "#ccc";
+                    const originalBar = originalBars.find(b => b.id === state.keyId);
+                    if(originalBar) keyColor = originalBar.color;
+                    
+                    state.bars[state.j + 1] = { id: state.keyId, value: state.keyVal, color: keyColor };
+                    state.holeIndex = null; 
+                    state.changedVar = 'mark';
+                    
+                    state.explanation = `將 <span class='c-key'>key(${state.keyVal})</span> 放入等待覆寫的位置 <span class='c-mark'>mark[${state.j+1}]</span> 中。此回合結束。`;
+                    
+                    state.i++;
+                    if(state.i >= state.bars.length) {
+                        state.isFinished = true;
+                        state.line = 0;
+                    } else {
+                        state.line = 1;
+                    }
+                    state.changedVar = 'i'; 
+                    addTraceRecord();
+                    break;
+            }
+            updateUI();
+        }
+
+        function addTraceRecord() {
+            state.stepCount++;
+            const markStr = `[${state.bars.map(b => b.value).join(', ')}]`;
+            state.traces.unshift({
+                step: state.stepCount,
+                i: state.i,
+                key: state.keyVal,
+                j: state.j,
+                markStr: markStr,
+                changed: state.changedVar
+            });
+        }
+
+        // --- 畫面更新 (Render) ---
+        function updateUI() {
+            // 更新解說文字
+            explanationEl.innerHTML = state.explanation;
+
+            renderBars();
+            
+            let markJVal = '-';
+            if (state.j !== null && state.j >= 0 && state.j < state.bars.length) {
+                markJVal = state.bars[state.j].value;
+            }
+
+            // 更新變數方塊
+            updateVarBlock('var-i', state.line > 0 ? state.i : '-');
+            updateVarBlock('var-key', state.keyVal !== null ? state.keyVal : '-');
+            updateVarBlock('var-j', state.j !== null ? state.j : '-');
+            updateVarBlock('var-mark-j', markJVal);
+            
+            // 條件判斷方塊
+            let condText = '-';
+            if (state.j !== null && state.keyVal !== null) {
+                if (state.j >= 0) {
+                    const conditionMet = isDescending ? (state.keyVal > state.bars[state.j].value) : (state.keyVal < state.bars[state.j].value);
+                    condText = conditionMet ? 'True' : 'False';
+                } else {
+                    condText = 'False'; 
+                }
+            }
+            updateVarBlock('var-cond', condText);
+
+            // 程式碼高亮
+            document.querySelectorAll('.code-line').forEach(el => el.classList.remove('active'));
+            if(state.line > 0) {
+                document.getElementById(`line-${state.line}`).classList.add('active');
+                document.getElementById('status-text').innerText = `執行第 ${state.line} 行`;
+                document.getElementById('status-text').className = "text-yellow-400 font-bold";
+            } else if (state.isFinished) {
+                document.getElementById('status-text').innerText = "排序完成！";
+                document.getElementById('status-text').className = "text-green-400 font-bold";
+            }
+
+            renderTraceTable();
+            updateButtons();
+        }
+
+        function updateVarBlock(id, value) {
+            const el = document.getElementById(id);
+            if(el.innerText !== String(value)) {
+                el.innerText = value;
+                if (id === 'var-cond') {
+                    el.className = value === 'True' ? 'text-2xl font-black text-green-600' : 
+                                   value === 'False' ? 'text-2xl font-black text-red-600' : 
+                                   'text-2xl font-black text-emerald-800';
+                }
+                const parent = el.parentElement;
+                parent.classList.add('updated');
+                setTimeout(() => parent.classList.remove('updated'), 300);
+            }
+        }
+
+        function renderBars() {
+            barsContainer.innerHTML = '';
+            indexContainer.innerHTML = '';
+            const widthPct = 100 / state.bars.length;
+
+            state.bars.forEach((bar, index) => {
+                const wrapper = document.createElement('div');
+                wrapper.className = 'bar-wrapper absolute bottom-0 h-full flex justify-center items-end';
+                wrapper.style.width = `${widthPct}%`;
+                wrapper.style.left = `${widthPct * index}%`;
+                
+                if (state.line >= 3 && state.line <= 6 && bar.id === state.keyId && index !== state.holeIndex) {
+                    wrapper.classList.add('is-key');
+                }
+                
+                if (state.line === 4) {
+                    if (bar.id === state.keyId) wrapper.classList.add('is-comparing');
+                    if (index === state.j) wrapper.classList.add('is-comparing');
+                }
+
+                if (index === state.holeIndex) {
+                    wrapper.classList.add('is-hole');
+                }
+
+                const el = document.createElement('div');
+                el.className = 'bar-item w-[70%] rounded-t-md shadow-sm flex flex-col justify-end items-center pb-2';
+                el.style.backgroundColor = bar.color;
+                el.style.height = `${bar.value}%`;
+
+                const label = document.createElement('span');
+                label.className = 'text-gray-900 font-bold text-sm md:text-base pointer-events-none select-none drop-shadow-md';
+                label.innerText = bar.value;
+                
+                el.appendChild(label);
+                wrapper.appendChild(el);
+                barsContainer.appendChild(wrapper);
+
+                const idxWrapper = document.createElement('div');
+                idxWrapper.className = 'absolute top-0 h-full flex flex-col items-center pt-1';
+                idxWrapper.style.width = `${widthPct}%`;
+                idxWrapper.style.left = `${widthPct * index}%`;
+                
+                const idxText = document.createElement('div');
+                idxText.className = 'text-gray-500 font-mono text-sm';
+                idxText.innerText = `[${index}]`;
+                idxWrapper.appendChild(idxText);
+
+                if (index === state.i && !state.isFinished) {
+                    const iPtr = document.createElement('div');
+                    iPtr.className = 'text-blue-600 font-bold text-sm mt-1 animate-bounce';
+                    iPtr.innerHTML = '↑ i';
+                    idxWrapper.appendChild(iPtr);
+                }
+                
+                if (index === state.j && !state.isFinished) {
+                    const jPtr = document.createElement('div');
+                    jPtr.className = 'text-purple-600 font-bold text-sm mt-1 animate-bounce';
+                    jPtr.innerHTML = '↑ j';
+                    idxWrapper.appendChild(jPtr);
+                }
+
+                indexContainer.appendChild(idxWrapper);
+            });
+
+            const sortedEnd = state.isFinished ? state.bars.length : state.i;
+            document.getElementById('bracket-sorted').style.width = `${sortedEnd * widthPct}%`;
+            
+            const unsortedBracket = document.getElementById('bracket-unsorted');
+            if (state.isFinished) {
+                unsortedBracket.style.display = 'none';
+            } else {
+                unsortedBracket.style.display = 'block';
+                unsortedBracket.style.left = `${sortedEnd * widthPct}%`;
+                unsortedBracket.style.width = `${(state.bars.length - sortedEnd) * widthPct}%`;
+            }
+        }
+
+        function renderTraceTable() {
+            traceTableBody.innerHTML = '';
+            state.traces.forEach((trace, index) => {
+                const tr = document.createElement('tr');
+                tr.className = "hover:bg-gray-50 transition-colors border-b border-gray-100";
+                
+                const getBg = (colName) => (index === 0 && trace.changed === colName) ? 'trace-highlight' : '';
+
+                tr.innerHTML = `
+                    <td class="px-4 py-2 text-gray-600">${trace.step}</td>
+                    <td class="px-4 py-2 font-mono text-blue-600 font-bold ${getBg('i')}">${trace.i}</td>
+                    <td class="px-4 py-2 font-mono text-orange-600 font-bold ${getBg('key')}">${trace.key !== null ? trace.key : '-'}</td>
+                    <td class="px-4 py-2 font-mono text-purple-600 font-bold ${getBg('j')}">${trace.j !== null ? trace.j : '-'}</td>
+                    <td class="px-4 py-2 font-mono text-sm text-gray-700 ${getBg('mark')}">${trace.markStr}</td>
+                `;
+                traceTableBody.appendChild(tr);
+            });
+        }
+
+        // 啟動
+        init(false);
+    </script>
+</body>
+</html>
